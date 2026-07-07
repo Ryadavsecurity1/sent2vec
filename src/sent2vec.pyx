@@ -1,5 +1,7 @@
+import sys
 import os.path
 import subprocess
+from collections import OrderedDict
 
 import numpy as np
 cimport numpy as cnp
@@ -7,11 +9,10 @@ cimport numpy as cnp
 from libcpp cimport bool
 from libcpp.string cimport string
 from libcpp.vector cimport vector
+from libc.stdint cimport int64_t
 
 #from libc.stdlib cimport free
 #from cpython cimport PyObject, Py_INCREF
-
-ctypedef long int64_t
 
 cnp.import_array()
 
@@ -19,7 +20,7 @@ cdef extern from "fasttext.h" namespace "fasttext":
 
     cdef cppclass FastText:
         FastText() except +
-        void loadModel(const string&, bool, int)
+        void loadModel(const string&, bool, bool, int)
         void textVector(string, vector[float]&)
         void textVectors(vector[string]&, int, vector[float])#&)
         int getDimension()
@@ -88,8 +89,10 @@ cdef class Sent2vecModel:
     def load_model(self, model_path, inference_mode=False, timeout_sec=-1):
         cdef string cmodel_path = model_path.encode('utf-8', 'ignore');
         cdef bool cinference_mode = inference_mode
+        # Check if system has shared memory enabled. As of now, only Linux seems to have it.
+        cdef bool cshared_memory_enabled = sys.platform.startswith('linux')
         cdef int ctimeout_sec = timeout_sec
-        self._thisptr.loadModel(cmodel_path, cinference_mode, ctimeout_sec)
+        self._thisptr.loadModel(cmodel_path, cinference_mode, cshared_memory_enabled, ctimeout_sec)
 
     def embed_sentences(self, sentences, num_threads=1):
         if num_threads <= 0:
@@ -112,12 +115,10 @@ cdef class Sent2vecModel:
         vocab = [w.decode('utf-8', 'ignore') for w in vocab]
         freqs = list(self._thisptr.getUnigramsCounts())
         assert len(vocab) == len(freqs)
-        return {w:c for w, c in zip(vocab, freqs)}
+        return OrderedDict(zip(vocab, freqs))
 
     def get_unigram_embeddings(self):
-        vocab = list(self.get_vocabulary().items())
-        vocab.sort(key=lambda x: x[1], reverse=True)
-        vocab = [w for w, c in vocab]
+        vocab = [w for w, c in self.get_vocabulary().items()]
         return self.embed_sentences(vocab), vocab
 
     def embed_unigrams(self, unigrams):
